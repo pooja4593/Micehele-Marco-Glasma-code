@@ -4,9 +4,19 @@ z_jobfileID.pid
 *.csv
 *.png
 *.log
-# Added by Pooja (30.12.2026): notes and plots stay on my machine
+# Added by Pooja (30.12.2026): only code goes to git. Notes, plots, data and logs stay on my machine (*.csv, *.png, *.log are above)
 *.pdf
 *.tex
+*.jpg
+*.jpeg
+*.svg
+*.eps
+*.dat
+*.npy
+*.npz
+*.pid
+*.tmp
+z_Output_Files*/
 
 # Folders and file extensions
 evolutionaverage
