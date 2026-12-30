@@ -4,6 +4,9 @@ z_jobfileID.pid
 *.csv
 *.png
 *.log
+# Added by Pooja (30.12.2026): notes and plots stay on my machine
+*.pdf
+*.tex
 
 # Folders and file extensions
 evolutionaverage
