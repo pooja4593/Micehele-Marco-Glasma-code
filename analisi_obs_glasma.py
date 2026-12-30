@@ -53,8 +53,32 @@ fileaverage = os.path.join(folderave, "evolution_average.csv")  # qui scrive le 
 
 os.makedirs(folderave, exist_ok=True)   # Non fa nulla se la directory già esiste
 
+# ---------- Added by Pooja (30.12.2026): skip the events that crashed ----------
+# If the simulation of an event crashes, its observables_vs_tau.csv is missing, empty, or has fewer time steps than the others.
+# Such a file would stop this script or spoil the averages. Here we find the complete events; only these are averaged below.
+OBS_FILE = "evolution_run/evolution_run{}/observables_vs_tau.csv"        # {} = nrun  (event number = nrun + 1)
+
+def count_steps(nrun):
+    """Number of time steps (= lines) in the file of this event, 0 if the file is missing or empty."""
+    if not os.path.exists(OBS_FILE.format(nrun)):
+        return 0
+    with open(OBS_FILE.format(nrun)) as f:
+        return sum(1 for line in f if line.strip())
+
+n_lines       = [count_steps(nrun) for nrun in range(par.NRUNTOT)]
+max_lines     = max(n_lines)                                             # a complete event has all the time steps
+complete_runs = [nrun for nrun, n in enumerate(n_lines) if n == max_lines and n > 0]
+skipped       = [nrun + 1 for nrun in range(par.NRUNTOT) if nrun not in complete_runs]
+if not complete_runs:
+    raise SystemExit("No event has data in observables_vs_tau.csv: nothing to average")
+if skipped:
+    print(f"WARNING: skipped event(s) {skipped}: observables_vs_tau.csv is missing, empty or incomplete")
+print(f"Averages over {len(complete_runs)} of {par.NRUNTOT} events")
+# ---------- End of addition by Pooja ----------
+
 # === Determina NSTEPS dal primo file (run 0) ===
-first_path = "evolution_run/evolution_run0/observables_vs_tau.csv"
+# first_path = "evolution_run/evolution_run0/observables_vs_tau.csv"     # Commented by Pooja (30.12.2026)
+first_path = OBS_FILE.format(complete_runs[0])                           # Added by Pooja (30.12.2026): first complete event (run 0, unless it crashed)
 if not os.path.exists(first_path):
     raise FileNotFoundError("Run 0 file does not exist / Il file del run 0 non esiste: evolution_run/evolution_run0/observables_vs_tau.csv")
 
@@ -65,14 +89,16 @@ print(f"[INFO] Reference file: {NSTEPS} time steps, {NOBS} observables / File di
 # Aggiungilo subito ai dataframe
 dataframes = [first_df]
 
-for nrun in range(1, par.NRUNTOT):
+# for nrun in range(1, par.NRUNTOT):                                     # Commented by Pooja (30.12.2026)
+for nrun in complete_runs[1:]:                                           # Added by Pooja (30.12.2026): only the complete events
     path = f"evolution_run/evolution_run{nrun}/observables_vs_tau.csv"
     if os.path.exists(path):
         df = pd.read_csv(path, header=None)
         dataframes.append(df)
 
 
-for nrun, df in enumerate(dataframes):
+# for nrun, df in enumerate(dataframes):                                 # Commented by Pooja (30.12.2026)
+for nrun, df in zip(complete_runs, dataframes):                          # Added by Pooja (30.12.2026): correct run number also if some were skipped
     print(f"Run {nrun}: shape = {df.shape}")
 
 # sys.exit()

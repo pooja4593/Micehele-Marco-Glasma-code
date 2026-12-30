@@ -1779,6 +1779,44 @@ def evolve_glasma(Ux, Uy, Ueta, Ex, Ey, Eeta,
                 fileHQ = f"HQinitializations/XandP_tfin_{nrun}.csv"
                 np.savetxt(fileHQ, data, delimiter=",")
                 
+                # ------------------------------------------------------------------------------
+                # Added by Pooja (30.12.2026): full final phase space of the HQs, one row per HQ.
+                # Same 10 columns and same row order as HQ_Initial*_X_P_Event{nrun+1}.csv
+                # (row i = same HQ in both files; first NHQ/2 rows = quarks, last NHQ/2 rows = antiquarks):
+                #     x [fm], y [fm], z [fm], η, pˣ [GeV], pʸ [GeV], pᶻ [GeV], p^η [GeV/fm], pτ [GeV], τ·p^η [GeV]
+                #
+                # At which τ is the file written?
+                #     This is the last step, and evolve_X_hq / evolve_P_hq have just moved the HQs from τ to τ + Δτ,
+                #     so the values are at τ_final = τ + Δτ = tf (final time in glasma_config.py).
+                #
+                # Milne coordinates at τ_final (same formulas as in the initial file):
+                #     z   = τ·sinh η
+                #     pτ  = √(m² + (pˣ)² + (pʸ)² + (τ·p^η)²)
+                #     pᶻ  = pτ·sinh η + τ·p^η·cosh η
+                # Unlike in the initial file, here p^η ≠ 0 (kicks from the glasma fields) ⟹ pᶻ ≠ 0 also for i_fluct = 0,
+                # where η is kept at 0 (etaHQ = None) ⟹ z = 0 and pᶻ = τ·p^η.
+                #
+                # x, y (and η for i_fluct ≠ 0) are periodic: an HQ leaving the box re-enters from the other side.
+                # The file XandP_tfin_{nrun}.csv above is kept unchanged (used by the analysis scripts).
+                # ------------------------------------------------------------------------------
+                tau_final   = tau + dtau                                            # final proper time, = tf   [fm]
+                eta_final   = np.zeros_like(XHQ) if etaHQ is None else etaHQ        # space-time rapidity, η   [dimensionless]
+                z_final     = tau_final * np.sinh(eta_final)                        # z = τ·sinh η   [fm]
+                tau_peta_f  = tau_final * PetaHQ                                    # τ·p^η   [fm⁻¹]
+                ptau_final  = np.sqrt(mass_HQ**2 + PXHQ**2 + PYHQ**2 + tau_peta_f**2)   # pτ   [fm⁻¹]
+                pz_final    = ptau_final * np.sinh(eta_final) + tau_peta_f * np.cosh(eta_final)   # pᶻ   [fm⁻¹]
+
+                # × ℏc: [fm⁻¹] → [GeV] for pˣ, pʸ, pᶻ, pτ, τ·p^η;   [fm⁻²] → [GeV/fm] for p^η
+                data_final = np.column_stack((XHQ, YHQ, z_final, eta_final,
+                                              hbarc * PXHQ, hbarc * PYHQ, hbarc * pz_final,
+                                              hbarc * PetaHQ, hbarc * ptau_final, hbarc * tau_peta_f))
+
+                fileHQ_final = f"HQs/HQ_Final_Distribution/HQ_Final_X_P_Event{nrun+1}.csv"       # Event number = nrun+1, as in the initial file
+                os.makedirs(os.path.dirname(fileHQ_final), exist_ok=True)           # create the folder if it does not exist
+                np.savetxt(fileHQ_final, data_final, delimiter=",", comments="",
+                           header="x [fm],y [fm],z [fm],eta,px [GeV],py [GeV],pz [GeV],peta_up [GeV/fm],ptau [GeV],tau*peta_up [GeV]")
+                # ------------------------------------------------------------------------------ End of addition by Pooja
+                
                 print("----------------------------------")
                 print(f"FINAL HQs EVENT / EVENTO {nrun}")
                 # print(f"q2: {np.mean(q2):.5f}, deviazione: {np.std(q2):.5e}")
@@ -1939,6 +1977,32 @@ def evolve_glasma(Ux, Uy, Ueta, Ex, Ey, Eeta,
                 ])
             # obs_list.append(obs_eta,obs_energy_electric)
 
+
+
+        # ------------------------------------------------------------------------------
+        # Added by Pooja (30.12.2026): glasma energy density map ε(x, y) at the final time, for EVERY event
+        # (observables_eta0_step{step}.csv is written only for nrun = 0, at step_target).
+        # Same event number as HQ_Final_X_P_Event{nrun+1}.csv ⟹ fluid and HQs of the same event can be paired (hydro input).
+        #
+        # Columns:  x [fm], y [fm], ε [GeV/fm³], P_T [GeV/fm³], P_L [GeV/fm³]      (one row per lattice point, plane η = 0)
+        #     ε   = Tr(E_L² + B_L² + E_T² + B_T²)     P_T = Tr(E_L² + B_L²)     P_L = ε − 2·P_T
+        # NOTE: this ε is T^ττ (Milne frame), not the energy density in the rest frame of the fluid (no Landau matching).
+        #
+        # Time:  E and U have just been updated from τ to τ + Δτ ⟹ τ_final = τ + Δτ = tf, as for the final HQs.
+        # Units: the code gives ε in [fm⁻⁴];  × ℏc [GeV·fm] → [GeV/fm³]
+        # ------------------------------------------------------------------------------
+        if step == n_steps-1:
+            eps_final, PT_final, PL_final = calculate_spatial_observables(Ux, Uy, Ueta, Ex, Ey, Eeta, g, a_perp, a_eta, tau + dtau)
+            k_eta0 = N_eta // 2                                             # index of the η = 0 plane
+            X_map, Y_map = np.meshgrid(x, y, indexing="ij")                 # first index = x, second index = y, as in ε[i, j, k]
+            data_eps = np.column_stack((X_map.ravel(), Y_map.ravel(),
+                                        hbarc * eps_final[:, :, k_eta0].ravel(),
+                                        hbarc * PT_final[:, :, k_eta0].ravel(),
+                                        hbarc * PL_final[:, :, k_eta0].ravel()))
+            os.makedirs("Energy_Density", exist_ok=True)                    # create the folder if it does not exist
+            np.savetxt(f"Energy_Density/Energy_Density_Final_Event{nrun+1}.csv", data_eps, delimiter=",", comments="",
+                       header="x [fm],y [fm],energy density [GeV/fm^3],PT [GeV/fm^3],PL [GeV/fm^3]")
+        # ------------------------------------------------------------------------------ End of addition by Pooja
 
 
         if step == n_steps-1: 
@@ -3100,6 +3164,7 @@ def print_rho_stats(rho, a=1):
     
     
 #------------------------------------------------------------------------------
+# HEAVY-QUARK FUNCTIONS
 # FUNZIONI PER GLI HEAVY QUARKS
 #------------------------------------------------------------------------------
 
@@ -3109,41 +3174,48 @@ def initialize_HQ_run(nrun):
     
 
 
+    # 1. Build the names of the two files
     # 1. Costruisci i nomi dei due file
     file1 = f"HQinitializations/hq_init_event{nrun}_proj1.csv"
     file2 = f"HQinitializations/hq_init_event{nrun}_proj2.csv"
 
+    # 2. Read the two CSV files
     # 2. Leggi i due file CSV
-    data1 = np.loadtxt(file1, delimiter=",")  # colonne: x y gmu_norm
-    data2 = np.loadtxt(file2, delimiter=",")  # stesso formato
+    data1 = np.loadtxt(file1, delimiter=",")  # columns: x y gmu_norm / colonne: x y gmu_norm
+    data2 = np.loadtxt(file2, delimiter=",")  # same format / stesso formato
 
 #------------------------------------------------------------------------------
-# COORDINATES INIZIALITATION    
+# COORDINATES INIZIALITATION
 #------------------------------------------------------------------------------
 
+    # 3. Extract the columns (x, y are the same in both files)
     # 3. Estrai colonne (x, y sono uguali nei due)
     x = data1[:, 0]
     y = data1[:, 1]
     gmu1 = data1[:, 2]
     gmu2 = data2[:, 2]
 
+    # 4. Compute the normalised density
     # 4. Calcola la densità normalizzata
     density = gmu1 * gmu2
     # assert np.all(density >= 0), f"Density contiene valori negativi! Minimo: {np.min(density)}"
-    density /= np.sum(density)  # normalizza (sommata fa 1)
+    density /= np.sum(density)  # normalise (sums to 1) / normalizza (sommata fa 1)
 
+    # 5. Draw NHQ points according to the density
     # 5. Estrai NHQ punti secondo la densità
     Nhalf = NHQ // 2
     indices = np.random.choice(len(density), size=Nhalf, replace=True, p=density)
     XHQ_q = x[indices]
     YHQ_q = y[indices]
 
+    # Continuous smearing: moves each HQ inside a small square centred on the cell
     # Smearing continuo: sposta ciascun HQ in un quadratino centrato sulla cella
     XHQ_q += (np.random.rand(Nhalf) - 0.25) * a_perp
     YHQ_q += (np.random.rand(Nhalf) - 0.25) * a_perp
-    
-    
+
+
     sigma_corr = cfg.sigma_corr
+    # Antiquark coordinates: Gaussian around their respective quarks
     # Coord antiquark: gaussiane intorno ai rispettivi quark
     XHQ_a = XHQ_q + np.random.normal(loc=0.0, scale=sigma_corr, size=Nhalf)
     YHQ_a = YHQ_q + np.random.normal(loc=0.0, scale=sigma_corr, size=Nhalf)
@@ -3152,17 +3224,20 @@ def initialize_HQ_run(nrun):
     XHQ = np.concatenate((XHQ_q, XHQ_a))
     YHQ = np.concatenate((YHQ_q, YHQ_a))
     
+    # Initialisation of the eta coordinate for each HQ
     # Inizializzazione coordinata eta per ogni HQ
     if i_fluct == 0:
         etaHQ = None
     else:
         etaHQ = np.random.uniform(-Leta/2, Leta/2, size=NHQ)
 
+    # Apply periodic boundary conditions (PBC) on the centred box
     # Applica periodic boundary conditions (PBC) sul box centrato
     XHQ = (XHQ + Lx/2) % Lx - Lx/2
     YHQ = (YHQ + Ly/2) % Ly - Ly/2
 
     if plot_hqs.strip().lower() == "yes":
+        # Quark-antiquark distances
         # Distanze tra quark e antiquark (distanze!)
         X_q = XHQ[:Nhalf]
         Y_q = YHQ[:Nhalf]
@@ -3172,6 +3247,7 @@ def initialize_HQ_run(nrun):
         dx = X_q - X_a
         dy = Y_q - Y_a
         
+        # Apply periodic boundary conditions to the distance
         # Applica periodic boundary conditions alla distanza
         dx = (dx + Lx/2) % Lx - Lx/2
         dy = (dy + Ly/2) % Ly - Ly/2
@@ -3196,6 +3272,7 @@ def initialize_HQ_run(nrun):
     # import matplotlib.pyplot as plt
 
     def plot_density_with_HQs(title="HQ sampling"):
+        # Reshape to build the 2D map (grid)
         # Reshape per creare la mappa 2D (griglia)
         X = x.reshape((Nx, Ny))
         Y = y.reshape((Nx, Ny))
@@ -3208,7 +3285,7 @@ def initialize_HQ_run(nrun):
         zmax = Z.max()
         
         if np.isclose(zmin, zmax):
-            zmax += 1e-6  # evita errore matplotlib se mappa piatta
+            zmax += 1e-6  # avoids a matplotlib error if the map is flat / evita errore matplotlib se mappa piatta
         
         levels = np.linspace(zmin, zmax, 50)
         
@@ -3239,8 +3316,18 @@ def initialize_HQ_run(nrun):
 #------------------------------------------------------------------------------
     def sample_fonll_pt_and_momenta():
         """
+        Draws NHQ transverse momenta (p_x, p_y) from the FONLL distribution.
+
+        Parameters:
+        - NHQ: number of heavy quarks to generate
+        - flavor: "charm" or "beauty"
+
+        Returns:
+        - PXHQ: array (NHQ,) x components of the momenta
+        - PYHQ: array (NHQ,) y components of the momenta
+
         Estrae NHQ impulsi trasversi (p_x, p_y) secondo la distribuzione FONLL.
-    
+
         Parametri:
         - NHQ: numero di quark pesanti da generare
         - flavor: "charm" o "beauty"
@@ -3250,6 +3337,7 @@ def initialize_HQ_run(nrun):
         - PYHQ: array (NHQ,) componenti y degli impulsi
         """
     
+        # FONLL parameters for charm and beauty
         # Parametri FONLL per charm e beauty
         if hq_flavor.lower() == "charm":
             x0 = 20.2837
@@ -3264,10 +3352,12 @@ def initialize_HQ_run(nrun):
         else:
             raise ValueError("Invalid flavor. Use 'charm' or 'beauty' / Flavor non valido. Usa 'charm' o 'beauty'.")
     
+        # Unnormalised density function
         # Funzione di densità non normalizzata
         def fonll_pt_dist(pt):
             return pt * x0 / (1 + x3 * pt**x1)**x2
-    
+
+        # Accept-reject sampling
         # Sampling con accettazione-rifiuto
         pT_min = 0.01   
         pT_max = 10.0   
@@ -3285,6 +3375,7 @@ def initialize_HQ_run(nrun):
     
         pT = np.array(sampled[:Nhalf])
     
+        # Draw a random angle between 0 and 2π
         # Estrai angolo random tra 0 e 2π
         phi = np.random.uniform(0, 2 * np.pi, size=Nhalf)
     
@@ -3306,6 +3397,7 @@ def initialize_HQ_run(nrun):
         
         
     def plot_mom_density_with_HQs(title=r"HQ $p_T$ sampling"):
+        # Reshape to build the 2D map (grid)
         # Reshape per creare la mappa 2D (griglia)
         
          
@@ -3353,6 +3445,7 @@ def initialize_HQ_run(nrun):
         return U / np.linalg.det(U)**(1/3)
     
     
+    # Initial vector Q^a_0 (only components 5 and 8)
     # Vettore iniziale Q^a_0 (solo componenti 5 e 8)
     Q0_vec = np.zeros(8)
     Q0_vec[4] = -1.69469   # Q0^5
@@ -3805,7 +3898,11 @@ def evolve_Q_hq(XHQ, YHQ, etaHQ, PXHQ, PYHQ, PetaHQ, QHQ, Ex, Ey, Eeta, Ux, Uy, 
 
 # === Scrive glasmaparameters.py solo per il primo run ===
 if nrun == 0:
-    with open("glasmaparameters.py", "w") as f:
+    # with open("glasmaparameters.py", "w") as f:                       # Commented by Pooja (18.12.2026)
+    # Added by Pooja (18.12.2026): this script now runs inside the output folder (z_Output_Files_<date>),
+    # but glasmaparameters.py is imported by analisi_obs_glasma.py, and Python only finds it
+    # next to the .py files. So it is written in the code folder (the folder of this script).
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "glasmaparameters.py"), "w") as f:
         f.write(f"NRUNTOT = {NRUNTOT}\n")
         f.write(f"NSTEPS = {n_steps}\n")
         f.write(f"t0 = {t0}\n")
@@ -3814,6 +3911,7 @@ if nrun == 0:
 os.makedirs(f"evolution_run/evolution_run{nrun}", exist_ok=True)
 # === Crea directory per le configurazioni HQ ===
 os.makedirs("HQinitializations", exist_ok=True)
+os.makedirs("HQs", exist_ok=True)                                       # Added by Pooja (30.12.2026): folder of HQ_Initial*_X_P_Event*.csv
 
 
 # === INIZIALIZZAZIONE ===
@@ -3839,7 +3937,61 @@ if cfg.HQUARKS.lower() == "yes":
     data = np.column_stack((XHQ, YHQ, hbarc * PXHQ, hbarc * PYHQ))
     fileHQ = f"HQinitializations/XandP_tinit_{nrun}.csv"
     np.savetxt(fileHQ, data, delimiter=",")
-    
+
+    # ------------------------------------------------------------------------------
+    # Added by Pooja (18.12.2026, updated 30.12.2026): full initial phase space of the HQs, one row per HQ
+    # (first NHQ/2 rows = quarks, last NHQ/2 rows = antiquarks), with header:
+    #     x [fm], y [fm], z [fm], η, pˣ [GeV], pʸ [GeV], pᶻ [GeV], p^η [GeV/fm], pτ [GeV], τ·p^η [GeV]
+    #
+    # Milne coordinates at proper time τ:
+    #     z   = τ·sinh η
+    #     pτ  = √(m² + (pˣ)² + (pʸ)² + (τ·p^η)²)        (= E used in evolve_X_hq / evolve_P_hq: mass-shell condition)
+    #     pᶻ  = pτ·sinh η + τ·p^η·cosh η
+    #     p^η = PetaHQ of the code (contravariant component, superscript η; the covariant one is p_η = −τ²·p^η)
+    #     τ·p^η = longitudinal momentum in the local frame moving with rapidity η, in [GeV] like pˣ, pʸ (= 0 at the start, since p^η = 0)
+    #
+    # At which τ is the file written?
+    #     The HQs are placed at τ = t0 (= tau_start), but evolve_glasma keeps them frozen until τ ≥ tau_form = 1/(2m).
+    #     So x, y, η, pˣ, pʸ, p^η (= 0), and therefore pᶻ and pτ, are the same at t0 and at tau_form.
+    #     Only z = τ·sinh η can differ:
+    #     i_fluct = 0     (no fluctuations)       ⟹  η = 0 ⟹ z = 0 and pᶻ = 0 at both times ⟹ ONE file:
+    #                                                     HQ_Initialtauform_X_P_Event{nrun+1}.csv
+    #     i_fluct = 1..4  (glasma fluctuations)   ⟹  η ≠ 0 ⟹ z differs ⟹ TWO files:
+    #                                                     HQ_Initialt0_X_P_Event{nrun+1}.csv        (HQs placed)
+    #                                                     HQ_Initialtauform_X_P_Event{nrun+1}.csv   (HQs start to evolve)
+    # Event number = nrun+1 (starts from 1), but XandP_tinit_{nrun}.csv and XandP_tfin_{nrun}.csv start from 0:
+    #     HQ_Initial*_X_P_Event1.csv ↔ XandP_tinit_0.csv, XandP_tfin_0.csv   (same event)
+    # The file XandP_tinit_{nrun}.csv above is kept unchanged (used by the analysis scripts).
+    # ------------------------------------------------------------------------------
+    tau_HQ_form = max(t0, tau_form)                                     # HQs start to evolve here (t0 if the run starts after tau_form)   [fm]
+
+    if i_fluct == 0:
+        tau_to_write = {"tauform": tau_HQ_form}                         # one file:   {label in the file name: τ [fm]}
+    else:
+        tau_to_write = {"t0": t0, "tauform": tau_HQ_form}               # two files
+
+    # Space-time rapidity, η, of each HQ (set in initialize_HQ_run):
+    #     i_fluct = 0     ⟹  etaHQ = None  ⟹  η = 0 for every HQ
+    #     i_fluct = 1..4  ⟹  etaHQ = uniform random in [−Lη/2, +Lη/2]   (Lη = Leta in glasma_config.py)
+    eta_init = np.zeros_like(XHQ) if etaHQ is None else etaHQ           # space-time rapidity, η   [dimensionless]
+
+    for tau_label, tau_write in tau_to_write.items():
+        z_init    = tau_write * np.sinh(eta_init)                           # z = τ·sinh η   [fm]
+        tau_peta  = tau_write * PetaHQ                                      # τ·p^η   [fm⁻¹]   (= 0 at the start)
+        ptau_init = np.sqrt(mass_HQ**2 + PXHQ**2 + PYHQ**2 + tau_peta**2)   # pτ = √(m² + pᵀ² + (τ·p^η)²)   [fm⁻¹]
+        pz_init   = ptau_init * np.sinh(eta_init) + tau_peta * np.cosh(eta_init)   # pᶻ = pτ·sinh η + τ·p^η·cosh η   [fm⁻¹]
+
+        # × ℏc: [fm⁻¹] → [GeV] for pˣ, pʸ, pᶻ, pτ, τ·p^η;   [fm⁻²] → [GeV/fm] for p^η
+        data_full = np.column_stack((XHQ, YHQ, z_init, eta_init,
+                                     hbarc * PXHQ, hbarc * PYHQ, hbarc * pz_init,
+                                     hbarc * PetaHQ, hbarc * ptau_init, hbarc * tau_peta))
+
+        fileHQ_full = f"HQs/HQ_Initial_Distribution/HQ_Initial{tau_label}_X_P_Event{nrun+1}.csv"
+        os.makedirs(os.path.dirname(fileHQ_full), exist_ok=True)            # create the folder if it does not exist
+        np.savetxt(fileHQ_full, data_full, delimiter=",", comments="",
+                   header="x [fm],y [fm],z [fm],eta,px [GeV],py [GeV],pz [GeV],peta_up [GeV/fm],ptau [GeV],tau*peta_up [GeV]")
+    # ------------------------------------------------------------------------------ End of addition by Pooja
+
     print("----------------------------------")
     print(f"HQs INITIALIZATION EVENT / INIIALIZZAZIONE HQs EVENTO {nrun}")
     # print(f"q2: {np.mean(q2):.5f}, deviazione: {np.std(q2):.5e}")

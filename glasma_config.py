@@ -25,9 +25,17 @@ email_send = "no"
 
 # --- Time evolution
 # --- Evoluzione temporale
-tau_start = 0.02        # Initial simulation time   [fm/c]
-tf = 0.4                # Final simulation time in fm/c
-n_steps = 400           # Without fluctuations use 200, with fluctuations 800
+tau_start = 0.02        # Marco, Initial simulation time   [fm/c]
+tau_start = 0.0001        # Pooja, Initial simulation time   [fm/c]
+
+
+tf = 0.4                # Final simulation time in fm/c      # Changed by Pooja (30.12.2026): real run (quick test: 0.1)
+
+
+# n_steps = 400           # Without fluctuations use 200, with fluctuations 800      # Commented by Pooja (18.12.2026)
+n_steps = 400           # Changed by Pooja (30.12.2026): real run. dt = (tf - tau_start)/n_steps ≈ 0.001 fm
+                        # (quick test: tf = 0.1 with n_steps = 80). If tf is changed, change n_steps too, to keep dt ≈ 0.001 fm.
+                        # Without fluctuations use 200, with fluctuations 800
                         # senza fluct metti 200, con 800
 
 
@@ -40,7 +48,13 @@ step_target = 1         # Time step at which 3D quantities are computed   [Step 
 
 # --- Total number of events (to be set for parallel runs)
 # --- Numero eventi totali (da settare in parallelo)
-NRUNTOT = 1
+NRUNTOT = 100            # Changed by Pooja (30.12.2026): pilot run with 10 events, then 100 or more (quick test: 2)
+
+# --- Output folder: Added by Pooja (18.12.2026)
+# All outputs (evolution_run, evolutionaverage, HQinitializations, spectrum_event, vn_gluoni, v2_hq,
+# log_run_events, analysis logs, ...) are written inside OUT_DIR_PREFIX_<date of the run>, e.g. z_Output_Files_20261218,
+# in the code folder. MASTER_CODE.py adds the date and runs every script inside that folder.
+OUT_DIR_PREFIX = "z_Output_Files"
 
 
 
@@ -65,7 +79,7 @@ Npart_p = 1             # Number of participants in projectile p (for a proton N
 Npart_A = 8
 
 
-Nsheets = 5 #50            # NUMBER of SHEETS
+Nsheets = 50 #50            # NUMBER of SHEETS
 
 # --- Transverse lattice parameters
 # --- Parametri del reticolo trasverso
@@ -96,7 +110,11 @@ mIR = 0.2               # IR regulator mass   [GeV]
 #------------------------------------------------------------------------------
 HQUARKS = "yes"
 
-NHQ = 10 #20000             # Number of quarks plus number of antiquarks
+# Changed by Pooja (30.12.2026): real runs always use 100000 or 200000 HQs per event. Keep ONE of the two lines active.
+#     100000: about 20 min per event,  7 GB for 100 events
+#     200000: about 32 min per event, 15 GB for 100 events       (quick test: NHQ = 20)
+NHQ = 100000            # Number of quarks plus number of antiquarks
+# NHQ = 200000          # Number of quarks plus number of antiquarks
 
 plot_hq = "yes"
 
@@ -108,9 +126,9 @@ init_mom_space = "FONLL"
 hq_flavor = "charm"
 
 if hq_flavor == "charm":
-    mass_HQ = 1.3       # Mass of HQ   [GeV]
+    mass_HQ = 1.3                               # Mass of charm HQ   [GeV]
 if hq_flavor == "beauty":
-    mass_HQ = 4.5       # Mass of HQ   [GeV]
+    mass_HQ = 4.5                               # Mass of beauty HQ   [GeV]
 #------------------------------------------------------------------------------
 #------------------------------------------------------------------------------
 

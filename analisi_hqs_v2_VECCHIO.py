@@ -7,7 +7,9 @@ import matplotlib.pyplot as plt
 
 # --- setup cartella dati ---
 percorso_file = os.path.abspath(__file__)
-data_dir =  os.path.dirname(percorso_file)
+# data_dir =  os.path.dirname(percorso_file)                           # Commented by Pooja (18.12.2026)
+data_dir = os.getcwd()   # Added by Pooja (18.12.2026): read/write in the working folder = output folder z_Output_Files_<date>,
+                         # set by MASTER_CODE.py (the script's own folder is the code folder, not the output folder)
 
 # cartella di output per i file del v2 degli heavy quarks
 out_dir = os.path.join(data_dir, "v2_hq")
